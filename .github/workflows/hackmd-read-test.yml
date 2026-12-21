@@ -1,0 +1,65 @@
+name: Test HackMD connection
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-hackmd-read:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check HackMD API connection
+        env:
+          HACKMD_API_TOKEN: ${{ secrets.HACKMD_API_TOKEN }}
+          HACKMD_NOTE_ID: wgP8vu3vTl6Bs9nAriAmNQ
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          token = os.environ.get("HACKMD_API_TOKEN")
+          note_id = os.environ["HACKMD_NOTE_ID"]
+
+          if not token:
+              print("ERROR: HACKMD_API_TOKEN secret is missing or empty.")
+              sys.exit(1)
+
+          request = urllib.request.Request(
+              f"https://api.hackmd.io/v1/notes/{note_id}",
+              headers={
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/json",
+              },
+              method="GET",
+          )
+
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  payload = json.loads(response.read().decode("utf-8"))
+          except urllib.error.HTTPError as error:
+              print(f"HackMD API returned HTTP {error.code}.")
+              if error.code in (401, 403):
+                  print("Check that the API token is valid and has access to this note.")
+              elif error.code == 404:
+                  print("The note ID was not found or is not accessible to this token.")
+              sys.exit(1)
+          except Exception as error:
+              print(f"Connection test failed: {type(error).__name__}: {error}")
+              sys.exit(1)
+
+          title = payload.get("title")
+          if not isinstance(title, str) or not title.strip():
+              print("API responded, but the expected note title was not found.")
+              print("Returned fields:", ", ".join(sorted(payload.keys())))
+              sys.exit(1)
+
+          print("SUCCESS: HackMD API authentication and note read both worked.")
+          print(f"Note title: {title}")
+          print(f"Note ID: {note_id}")
+          print("Note content was not printed or modified.")
+          PY
